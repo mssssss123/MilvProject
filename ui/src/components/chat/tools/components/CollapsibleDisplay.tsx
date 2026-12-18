@@ -1,0 +1,43 @@
+import React from 'react';
+import { CollapsibleSection } from './CollapsibleSection';
+
+interface CollapsibleDisplayProps {
+  toolName: string;
+  toolId?: string;
+  title: string;
+  defaultOpen?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  action?: React.ReactNode;
+  onTitleClick?: () => void;
+  children: React.ReactNode;
+  className?: string;
+  toolCategory?: string;
+}
+
+export const CollapsibleDisplay: React.FC<CollapsibleDisplayProps> = ({
+  toolName,
+  title,
+  defaultOpen = false,
+  open,
+  onOpenChange,
+  action,
+  onTitleClick,
+  children,
+  className = '',
+}) => {
+  return (
+    <div className={`min-w-0 ${className}`}>
+      <CollapsibleSection
+        title={title}
+        toolName={toolName}
+        open={open ?? defaultOpen}
+        onOpenChange={onOpenChange}
+        action={action}
+        onTitleClick={onTitleClick}
+      >
+        {children}
+      </CollapsibleSection>
+    </div>
+  );
+};

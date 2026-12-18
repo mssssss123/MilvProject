@@ -1,0 +1,28 @@
+export {
+  DEFAULT_MEAGENT_HOME,
+  MEAGENT_CONFIG_FILE_NAME,
+  MEAGENT_PROJECT_DIR_NAME,
+  ensurePilotProjectGitIgnore,
+  createProjectId,
+  createProjectIdAsync,
+  createCollisionResistantProjectId,
+  resolveProjectStorageId,
+  getPilotConfigFilePath,
+  getPilotExtensionPaths,
+  getPilotProjectConfigFilePath,
+  getPilotProjectChatDir,
+  getPilotProjectChatDirAsync,
+  resolvePilotHome,
+  type PilotExtensionPaths,
+  type PilotPathEnv,
+} from "./paths.js";
+export {
+  ensureWritableDirectory,
+  isDesktopRuntimeProjectRoot,
+  isVirtualProjectRoot,
+  resolvePilotHomeProjectArtifactDir,
+  resolveRuntimeArtifactFallbackDir,
+  type EnsureWritableDirectoryInput,
+  type EnsureWritableDirectoryResult,
+} from "./writablePaths.js";
+export * from "./config/index.js";

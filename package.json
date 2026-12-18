@@ -1,0 +1,75 @@
+{
+  "name": "meagent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0 <23"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/desktop",
+    "ui"
+  ],
+  "bin": {
+    "meagent": "./dist/src/cli/meagent.js"
+  },
+  "scripts": {
+    "check:runtime": "node scripts/check-node-runtime.mjs",
+    "postinstall": "node ui/scripts/fix-node-pty.js",
+    "install:browser": "npx @playwright/mcp install-browser chrome-for-testing",
+    "install:asr": "node scripts/install-asr.mjs",
+    "prebuild": "npm run check:runtime && cd src/context/memory/edgeclaw-memory-core && npm run build",
+    "build": "node scripts/prepare-computer-use.mjs && node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json && node -e \"require('fs').cpSync('src/extension/plugins/builtin','dist/src/extension/plugins/builtin',{recursive:true})\"",
+    "build:web": "npm run build && pnpm --dir ui run build",
+    "build:desktop": "pnpm --filter meagent-desktop run compile",
+    "package:desktop": "pnpm --filter meagent-desktop run pack",
+    "server": "npm run check:runtime && tsx src/cli/meagent.ts server",
+    "server:built": "npm run check:runtime && node dist/src/cli/meagent.js server",
+    "skills:migrate": "tsx src/cli/meagent.ts skills migrate",
+    "predev": "npm run check:runtime",
+    "dev": "node scripts/prepare-computer-use.mjs && node scripts/dev-launcher.mjs",
+    "postbuild": "node scripts/write-web-build-metadata.mjs dist",
+    "build:remote-worker": "node scripts/build-remote-worker.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^25.0.0",
+    "@types/picomatch": "^4.0.3",
+    "@types/ws": "^8.18.1",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "@meagent/config": "workspace:*",
+    "@google/genai": "^2.10.0",
+    "@larksuiteoapi/node-sdk": "^1.65.0",
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@playwright/mcp": "0.0.75",
+    "@types/react": "^19.2.14",
+    "@types/turndown": "^5.0.6",
+    "@vscode/ripgrep": "^1.18.0",
+    "csv-parse": "^7.0.0",
+    "edgeclaw-memory-core": "file:src/context/memory/edgeclaw-memory-core",
+    "ink": "^7.0.2",
+    "ink-text-input": "^6.0.0",
+    "js-tiktoken": "^1.0.21",
+    "jsonrepair": "^3.14.0",
+    "mupdf": "^1.27.0",
+    "node-pty": "^1.1.0-beta34",
+    "parse5": "^8.0.1",
+    "picomatch": "4.0.4",
+    "react": "^19.2.6",
+    "sharp": "^0.34.5",
+    "slice-ansi": "^9.0.0",
+    "string-width": "^8.2.1",
+    "strip-ansi": "^7.2.0",
+    "tree-sitter-bash": "0.25.0",
+    "turndown": "^7.2.4",
+    "undici": "^8.2.0",
+    "web-tree-sitter": "0.25.10",
+    "weixin-ilink": "^0.1.0",
+    "ws": "^8.21.0",
+    "yaml": "^2.8.4"
+  },
+  "packageManager": "pnpm@10.32.1"
+}

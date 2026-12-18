@@ -1,0 +1,1 @@
+export const MEAGENT_GATEWAY_PROTOCOL_VERSION = "1.1";

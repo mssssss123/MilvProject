@@ -1,0 +1,1 @@
+"""MeAgent DOCX skill implementation."""

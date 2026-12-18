@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512" role="img" aria-label="MeAgent">
+  <rect width="512" height="512" rx="111" fill="#304FE8"/>
+  <g fill="white" transform="translate(256 256) scale(1.15) translate(-170 -152)">
+  <circle cx="114" cy="52" r="52"/>
+  <circle cx="253" cy="76" r="39"/>
+  <path d="M0 272V223C0 160 46 113 107 113C138 113 165 124 187 148C203 132 224 124 248 124C301 124 340 164 340 222V272A32 32 0 0 1 276 272V222C276 204 260 191 243 191C224 191 210 205 210 224V270A34 34 0 0 1 142 270V223A38 38 0 0 0 66 223V271A33 33 0 0 1 0 272Z"/></g>
+</svg>

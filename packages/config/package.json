@@ -1,0 +1,14 @@
+{
+  "name": "@meagent/config",
+  "version": "0.1.0",
+  "private": true,
+  "main": "index.cjs",
+  "types": "index.d.cts",
+  "files": [
+    "index.cjs",
+    "index.d.cts",
+    "errors.cjs",
+    "runtimeLogs.cjs"
+  ],
+  "description": "Runtime paths and diagnostic codes; no configuration storage or migration"
+}
