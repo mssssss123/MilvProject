@@ -17,28 +17,25 @@ export type UpdateState = {
 };
 const busyStates = new Set(["checking", "downloading", "paused", "cancelling", "verifying", "installing", "recovering"]);
 
-export function selectUpdateAssets(release: Release, platform: string, arch: string, linuxPackageType = "deb") {
-  if (!((platform === "darwin" && ["arm64", "x64"].includes(arch)) || (platform === "win32" && ["arm64", "x64"].includes(arch))
-    || (platform === "linux" && ["arm64", "x64"].includes(arch)))) return null;
-  if (platform === "linux" && !["deb", "rpm"].includes(linuxPackageType)) return null;
-  const extension = platform === "darwin" ? ".zip" : platform === "linux" ? `.${linuxPackageType}` : "-setup.exe";
+export function selectUpdateAssets(release: Release, platform: string, arch: string) {
+  const supported = (platform === "darwin" && arch === "arm64")
+    || (platform === "win32" && (arch === "arm64" || arch === "x64"));
+  if (!supported) return null;
+  const extension = platform === "darwin" ? ".zip" : "-setup.exe";
   const packages = release.assets.filter((asset) => asset.platform === platform && asset.arch === arch && asset.name.endsWith(extension)
     && (!asset.roles || asset.roles.includes("update"))
-    && (platform !== "linux" || asset.name.endsWith(`-linux-${arch}.${linuxPackageType}`))
     && /^[a-f0-9]{64}$/.test(asset.sha256) && /^[A-Za-z0-9+/]{86}==$/.test(asset.sha512 || "") && asset.size > 0);
-  const feed = platform === "linux" ? `latest${linuxPackageType === "rpm" ? "-rpm" : ""}-linux${arch === "arm64" ? "-arm64" : ""}.yml`
-    : `latest-${arch}${platform === "darwin" ? "-mac" : ""}.yml`;
+  const feed = `latest-${arch}${platform === "darwin" ? "-mac" : ""}.yml`;
   return packages.length === 1 ? { asset: packages[0], feed } : null;
 }
 
 // Validate the adapter's result against the pinned JSON before downloading.
-export function validateUpdateInfo(info: { version: string; files: Array<{ url: string; sha512: string; size?: number }>; packages?: unknown }, release: Release, platform: string, arch: string, linuxPackageType = "deb") {
-  const selected = selectUpdateAssets(release, platform, arch, linuxPackageType);
+export function validateUpdateInfo(info: { version: string; files: Array<{ url: string; sha512: string; size?: number }>; packages?: unknown }, release: Release, platform: string, arch: string) {
+  const selected = selectUpdateAssets(release, platform, arch);
   if (info.packages || !selected || info.version !== release.version || !info.files?.length) throw new Error("invalidUpdateMetadata");
   for (const file of info.files) {
     const asset = release.assets.find((candidate) => candidate.name === file.url);
-    if (!asset || asset.platform !== platform || asset.arch !== arch || asset.sha512 !== file.sha512 || asset.size !== file.size
-      || (platform === "linux" && file.url !== selected.asset.name)) throw new Error("invalidUpdateMetadata");
+    if (!asset || asset.platform !== platform || asset.arch !== arch || asset.sha512 !== file.sha512 || asset.size !== file.size) throw new Error("invalidUpdateMetadata");
   }
   if (!info.files.some((file) => file.url === selected.asset.name)) throw new Error("invalidUpdateMetadata");
   return selected.asset;
@@ -58,7 +55,6 @@ export function createUpdateController(options: {
   arch: string;
   version: string;
   packaged: boolean;
-  linuxPackageType?: string;
   disableDifferentialUpdates?: boolean;
   latestRelease: () => Promise<Release>;
   downloadBases?: (release: Release, asset: ReleaseAsset, signal: AbortSignal) => Promise<string[]>;
@@ -133,7 +129,7 @@ export function createUpdateController(options: {
       await options.prepareNetwork?.();
       const latest = await options.latestRelease();
       const hasUpdate = options.compareVersions(options.version, latest.version) < 0;
-      const selected = hasUpdate ? selectUpdateAssets(latest, options.platform, options.arch, options.linuxPackageType) : null;
+      const selected = hasUpdate ? selectUpdateAssets(latest, options.platform, options.arch) : null;
       // Availability is transient: recheck on every explicit check/start. Keep
       // the discovered version visible when both mirrors are temporarily down.
       let canDownload = false;
@@ -174,7 +170,7 @@ export function createUpdateController(options: {
     if (!checked.canDownload || !checked.latest) throw new Error(checked.reason || "upToDate");
     const release = checked.latest;
     state = { ...state, version: release.tagName };
-    const selected = selectUpdateAssets(release, options.platform, options.arch, options.linuxPackageType)!;
+    const selected = selectUpdateAssets(release, options.platform, options.arch)!;
     probeAbort ??= new AbortController();
     const bases = options.downloadBases
       ? await options.downloadBases(release, selected.asset, probeAbort.signal)
@@ -218,7 +214,7 @@ export function createUpdateController(options: {
   }
 
   async function downloadAndVerify(base: string, release: Release, allowSlowSwitch: boolean, forceFull: boolean) {
-    const selected = selectUpdateAssets(release, options.platform, options.arch, options.linuxPackageType)!.asset;
+    const selected = selectUpdateAssets(release, options.platform, options.arch)!.asset;
     const blockmap = release.assets.find(asset => asset.name === `${selected.name}.blockmap`);
     updater.disableDifferentialDownload = forceFull || options.disableDifferentialUpdates === true
       || process.env.MEAGENT_DISABLE_DIFFERENTIAL_UPDATES === '1'
@@ -235,7 +231,7 @@ export function createUpdateController(options: {
     const result = await updater.checkForUpdates();
     if (cancelled) throw new Error("cancelled");
     if (!result || !result.isUpdateAvailable) throw new Error("invalidUpdateMetadata");
-    const asset = validateUpdateInfo(result.updateInfo, release, options.platform, options.arch, options.linuxPackageType);
+    const asset = validateUpdateInfo(result.updateInfo, release, options.platform, options.arch);
     cancellationToken = result.cancellationToken;
     state = { ...state, state: "downloading", transferred: 0, total: asset.size, bytesPerSecond: 0 };
     speedSample = { transferred: 0, time: Date.now() };

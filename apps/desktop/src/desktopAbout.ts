@@ -15,7 +15,7 @@ const projectWebsite = 'https://github.com/mssssss123/MilvProject';
 export function desktopAboutInfo(context: DesktopAboutContext) {
   return {
     version: context.metadata.version || context.appVersion,
-    platform: context.platform === 'win32' ? 'Windows' : context.platform === 'darwin' ? 'macOS' : 'Linux',
+    platform: context.platform === 'win32' ? 'Windows' : 'macOS',
     arch: context.arch,
     osRelease: context.osRelease,
     buildTime: context.metadata.buildTime || null,
@@ -32,7 +32,7 @@ export function desktopAboutInformation(context: DesktopAboutContext) {
   const text = (chinese: string, english: string) => zh ? chinese : english;
   const { metadata } = context;
   const version = metadata.version || context.appVersion;
-  const platform = context.platform === 'win32' ? 'Windows' : context.platform === 'darwin' ? 'macOS' : 'Linux';
+  const platform = context.platform === 'win32' ? 'Windows' : 'macOS';
   const buildTime = metadata.buildTime && Number.isFinite(Date.parse(metadata.buildTime))
     ? new Date(metadata.buildTime).toLocaleString(zh ? 'zh-CN' : 'en', { hour12: false }) : null;
   const information = [

@@ -46,11 +46,7 @@ export function resolvePlaywrightHostPlatform({
   macMajor = readMacMajorVersion(),
 } = {}) {
   if (platform === "win32" && (arch === "x64" || arch === "arm64")) return "win64";
-  if (platform === "darwin" && (arch === "arm64" || arch === "x64")) {
-    const suffix = arch === "arm64" ? "-arm64" : "";
-    return `mac${macMajor}${suffix}`;
-  }
-  if (platform === "linux" && arch === "x64") return "linux-x64";
+  if (platform === "darwin" && arch === "arm64") return `mac${macMajor}-arm64`;
   throw new Error(`Unsupported platform for mirrored Playwright browsers: ${platform}/${arch}`);
 }
 
@@ -192,16 +188,12 @@ function getBrowserDirectoryName(descriptor, hostPlatform) {
 function resolveChromeForTestingPlatform(hostPlatform) {
   if (hostPlatform === "win64") return "win64";
   if (hostPlatform.endsWith("-arm64") && hostPlatform.startsWith("mac")) return "mac-arm64";
-  if (hostPlatform.startsWith("mac")) return "mac-x64";
-  if (hostPlatform === "linux-x64") return "linux64";
   throw new Error(`Unsupported Chrome for Testing platform: ${hostPlatform}`);
 }
 
 function resolveFfmpegArchiveName(hostPlatform) {
   if (hostPlatform === "win64") return "ffmpeg-win64.zip";
   if (hostPlatform.endsWith("-arm64") && hostPlatform.startsWith("mac")) return "ffmpeg-mac-arm64.zip";
-  if (hostPlatform.startsWith("mac")) return "ffmpeg-mac.zip";
-  if (hostPlatform === "linux-x64") return "ffmpeg-linux.zip";
   throw new Error(`Unsupported FFmpeg platform: ${hostPlatform}`);
 }
 

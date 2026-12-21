@@ -13,7 +13,7 @@ import {
 import fileCopy from './copy-files.cjs';
 import { dirname, relative, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import {
   resolvePlaywrightBrowserSet,
@@ -34,12 +34,13 @@ const bundledNodeBinary = resolve(
   "node",
   process.platform === "win32" ? "node.exe" : "bin/node",
 );
-let runtimeRoot = defaultRuntimeRoot;
+const runtimeRoot = defaultRuntimeRoot;
 const targetRuntimeArch = (process.env.MEAGENT_DESKTOP_NODE_ARCH || process.arch).trim().toLowerCase();
-if (!new Set(["arm64", "x64"]).has(targetRuntimeArch)) {
-  throw new Error(`Unsupported desktop runtime architecture: ${targetRuntimeArch}`);
+const supported = (process.platform === "darwin" && process.arch === "arm64")
+  || (process.platform === "win32" && ["x64", "arm64"].includes(process.arch));
+if (!supported || targetRuntimeArch !== process.arch) {
+  throw new Error(`Use macOS ARM64 or a matching Windows x64/ARM64 Node.js host for ${process.platform}/${targetRuntimeArch}.`);
 }
-let currentRuntimeArch = targetRuntimeArch;
 const DESKTOP_BUILD = desktopPackage.version;
 const DESKTOP_PLAYWRIGHT_BROWSER = "chrome-for-testing";
 const uiServerDependencies = [
@@ -145,18 +146,10 @@ function assertBundledNodeRuntime() {
 
 function runPnpm(args, cwd = repoRoot, env = process.env) {
   const commandArgs = [...packageManager.args, ...args];
-  if (process.platform === "darwin" && currentRuntimeArch === "x64") {
-    run("arch", ["-x86_64", packageManager.command, ...commandArgs], cwd, withBundledNodeEnv(env));
-    return;
-  }
   run(packageManager.command, commandArgs, cwd, withBundledNodeEnv(env));
 }
 
 function runRuntimeNode(args, cwd, env) {
-  if (process.platform === "darwin" && currentRuntimeArch === "x64") {
-    run("arch", ["-x86_64", bundledNodeBinary, ...args], cwd, env);
-    return;
-  }
   run(bundledNodeBinary, args, cwd, env);
 }
 
@@ -238,11 +231,7 @@ function prepareRuntimeTree(installEnv = process.env) {
     "--frozen-lockfile",
     "--prefer-offline",
   ], installRoot, withBundledPlaywrightEnv(installEnv));
-  if (process.platform === "linux") {
-    // node-pty ships no Linux prebuilds; do not rely on cached install side effects.
-    runPnpm(["rebuild", "node-pty", "--ignore-workspace", "--config.node-linker=hoisted"],
-      installRoot, withBundledPlaywrightEnv(installEnv));
-  } else if (process.platform === "darwin") {
+  if (process.platform === "darwin") {
     // --ignore-workspace skips the root and UI postinstall hooks. Repair the
     // staged dependency before copying and signing the app.
     if (!existsSync(resolve(installRoot, "node_modules", "node-pty", "package.json"))) {
@@ -458,7 +447,7 @@ function keepOnlySubdirs(parent, keepNames) {
 }
 
 function getNodePtyPrebuildsToKeep() {
-  return [`${process.platform}-${currentRuntimeArch}`];
+  return [`${process.platform}-${targetRuntimeArch}`];
 }
 
 function prunePackageSpecificFiles() {
@@ -509,9 +498,6 @@ function rewriteUiServerSourceImports(serverRoot) {
 
 run(process.execPath, [resolve(desktopRoot, "scripts", "download-node.mjs")], desktopRoot);
 run(process.execPath, [resolve(desktopRoot, "scripts", "prepare-python.mjs")], desktopRoot);
-if (process.platform === "linux") {
-  run(process.execPath, [resolve(desktopRoot, "scripts", "prepare-electron.mjs")], desktopRoot);
-}
 run(process.execPath, [resolve(desktopRoot, "scripts", "download-cua-driver.mjs")], desktopRoot);
 assertBundledNodeRuntime();
 if (process.platform === "win32") {
@@ -547,20 +533,7 @@ for (const file of sourceRequired) {
   }
 }
 
-function stageRuntime(root, env = process.env, options = {}) {
-  runtimeRoot = root;
-  currentRuntimeArch = options.runtimeArch || targetRuntimeArch;
-  try {
-    prepareRuntimeTree(env);
-    pruneRuntimeTree();
-  } finally {
-    currentRuntimeArch = targetRuntimeArch;
-  }
-}
-
-function verifyRuntime(root, label = "runtime", runtimeArch = targetRuntimeArch) {
-  const previousRuntimeRoot = runtimeRoot;
-  runtimeRoot = root;
+function verifyRuntime(label = "runtime") {
 
   const runtimeRequired = [
     resolve(runtimeRoot, "dist", "src", "cli", "meagent.js"),
@@ -599,24 +572,22 @@ function verifyRuntime(root, label = "runtime", runtimeArch = targetRuntimeArch)
     throw new Error(`Desktop ${label} should not include tsx: ${resolve(runtimeRoot, "node_modules", "tsx")}`);
   }
 
-  verifyRuntimeNativeModule("better-sqlite3", label, runtimeArch);
-  if (process.platform === "linux" || process.platform === "darwin") {
-    const ptyCheck = spawnRuntimeNodeSync(
+  verifyRuntimeNativeModule("better-sqlite3", label);
+  if (process.platform === "darwin") {
+    const ptyCheck = spawnSync(bundledNodeBinary,
       [resolve(desktopRoot, "scripts", "verify-runtime-pty.cjs"), runtimeRoot],
       { cwd: runtimeRoot, encoding: "utf8", timeout: 15_000, env: withBundledNodeEnv() },
-      runtimeArch,
     );
     if (ptyCheck.status !== 0) {
       throw new Error(`Desktop ${label} PTY check failed: ${(ptyCheck.error?.message || ptyCheck.stderr || ptyCheck.stdout || "unknown error").trim()}`);
     }
   }
-  verifyRuntimeModuleImport(resolve(runtimeRoot, "dist", "src", "cli", "meagent.js"), label, runtimeArch);
-  verifyRuntimeModuleImport(resolve(runtimeRoot, "ui", "server", "services", "spreadsheetPreview.js"), label, runtimeArch);
-  verifyRuntimeModuleImport(resolve(runtimeRoot, "ui", "server", "services", "standaloneComputerUse.js"), label, runtimeArch);
-  const searchCheck = spawnRuntimeNodeSync(
+  verifyRuntimeModuleImport(resolve(runtimeRoot, "dist", "src", "cli", "meagent.js"), label);
+  verifyRuntimeModuleImport(resolve(runtimeRoot, "ui", "server", "services", "spreadsheetPreview.js"), label);
+  verifyRuntimeModuleImport(resolve(runtimeRoot, "ui", "server", "services", "standaloneComputerUse.js"), label);
+  const searchCheck = spawnSync(bundledNodeBinary,
     [resolve(desktopRoot, "scripts", "verify-global-search.mjs"), runtimeRoot],
     { cwd: runtimeRoot, encoding: "utf8", timeout: 30_000, env: withBundledNodeEnv() },
-    runtimeArch,
   );
   if (searchCheck.status !== 0) {
     throw new Error(`Desktop ${label} global search check failed: ${searchCheck.error?.message || searchCheck.stderr || searchCheck.stdout}`);
@@ -625,19 +596,11 @@ function verifyRuntime(root, label = "runtime", runtimeArch = targetRuntimeArch)
 
   console.log(`[desktop] staged ${label} ready: ${runtimeRoot}`);
   console.log(`[desktop] staged ${label} size: ${formatBytes(directorySize(runtimeRoot))}`);
-  runtimeRoot = previousRuntimeRoot;
 }
 
-function spawnRuntimeNodeSync(args, options, runtimeArch) {
-  if (process.platform === "darwin" && runtimeArch === "x64") {
-    return spawnSync("arch", ["-x86_64", bundledNodeBinary, ...args], options);
-  }
-  return spawnSync(bundledNodeBinary, args, options);
-}
-
-function verifyRuntimeModuleImport(modulePath, label, runtimeArch) {
-  const importScript = `await import(${JSON.stringify(`file://${modulePath}`)}); process.exit(0);`;
-  const result = spawnRuntimeNodeSync(
+function verifyRuntimeModuleImport(modulePath, label) {
+  const importScript = `await import(${JSON.stringify(pathToFileURL(modulePath).href)}); process.exit(0);`;
+  const result = spawnSync(bundledNodeBinary,
     ["--input-type=module", "-e", importScript],
     {
       cwd: runtimeRoot,
@@ -649,7 +612,6 @@ function verifyRuntimeModuleImport(modulePath, label, runtimeArch) {
         MEAGENT_SKIP_CLI_MAIN: "1",
       }),
     },
-    runtimeArch,
   );
   if (result.status !== 0) {
     const failure = result.error?.message || result.stderr || result.stdout || "unknown error";
@@ -659,11 +621,11 @@ function verifyRuntimeModuleImport(modulePath, label, runtimeArch) {
   }
 }
 
-function verifyRuntimeNativeModule(moduleName, label, runtimeArch) {
+function verifyRuntimeNativeModule(moduleName, label) {
   const nativeProbe = moduleName === "better-sqlite3"
     ? `const Database=require(${JSON.stringify(moduleName)}); const db=new Database(":memory:"); db.close();`
     : `require(${JSON.stringify(moduleName)})`;
-  const result = spawnRuntimeNodeSync(
+  const result = spawnSync(bundledNodeBinary,
     ["-e", nativeProbe],
     {
       cwd: runtimeRoot,
@@ -673,7 +635,6 @@ function verifyRuntimeNativeModule(moduleName, label, runtimeArch) {
         NODE_PATH: resolve(runtimeRoot, "node_modules"),
       }),
     },
-    runtimeArch,
   );
   if (result.status !== 0) {
     throw new Error(
@@ -682,5 +643,6 @@ function verifyRuntimeNativeModule(moduleName, label, runtimeArch) {
   }
 }
 
-stageRuntime(defaultRuntimeRoot, process.env, { runtimeArch: targetRuntimeArch });
-verifyRuntime(defaultRuntimeRoot, "runtime", targetRuntimeArch);
+prepareRuntimeTree();
+pruneRuntimeTree();
+verifyRuntime();

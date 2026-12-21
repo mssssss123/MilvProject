@@ -15,7 +15,6 @@ const requestedArch = (process.env.MEAGENT_DESKTOP_NODE_ARCH || process.arch).tr
 
 const platformMap = {
   darwin: "darwin",
-  linux: "linux",
   win32: "win",
 };
 const archMap = {
@@ -25,7 +24,7 @@ const archMap = {
 
 const nodePlatform = platformMap[process.platform];
 const nodeArch = archMap[requestedArch];
-if (!nodePlatform || !nodeArch) {
+if (!nodePlatform || !nodeArch || (nodePlatform === "darwin" && nodeArch !== "arm64")) {
   throw new Error(`Unsupported platform for bundled Node: ${process.platform}/${requestedArch}`);
 }
 
@@ -76,15 +75,9 @@ function bundledNodeMatchesRequest() {
   const versionCheck = spawnSync(nodeBinary, ["--version"], { encoding: "utf8" });
   if (versionCheck.stdout.trim() !== `v${version}`) return false;
   if (process.platform === "win32") return architecture.executableArchitecture(nodeBinary) === nodeArch;
-  if (process.platform === "linux") {
-    const archCheck = spawnSync(nodeBinary, ["-p", "process.arch"], { encoding: "utf8" });
-    return archCheck.status === 0 && archCheck.stdout.trim() === nodeArch;
-  }
-
   const archCheck = spawnSync("lipo", ["-archs", nodeBinary], { encoding: "utf8" });
   if (archCheck.status !== 0) return false;
-  const expectedArch = nodeArch === "x64" ? "x86_64" : nodeArch;
-  return archCheck.stdout.trim() === expectedArch;
+  return archCheck.stdout.trim() === nodeArch;
 }
 
 function downloadSourceForArchive(archiveName) {

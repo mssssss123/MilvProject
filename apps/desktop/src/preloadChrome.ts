@@ -6,7 +6,7 @@ export function installWindowChrome(
   platform: NodeJS.Platform,
   ipc: Pick<IpcRenderer, 'on' | 'invoke' | 'sendSync'>,
 ): void {
-  if (platform !== 'darwin' && platform !== 'win32' && platform !== 'linux') return;
+  if (platform !== 'darwin' && platform !== 'win32') return;
   const install = () => {
     const root = document.documentElement;
     const appearance = ipc.sendSync('meagent:get-appearance');
@@ -23,7 +23,7 @@ export function installWindowChrome(
         width:100%; display:block; background:var(--desktop-caption-bg); color:var(--desktop-caption-fg);
         -webkit-app-region:drag; user-select:none; }
       :host([hidden]) { display:none; }
-      :host([data-platform="win32"]),:host([data-platform="linux"]) { left:env(titlebar-area-x,0px); width:env(titlebar-area-width,calc(100% - 150px)); }
+      :host([data-platform="win32"]) { left:env(titlebar-area-x,0px); width:env(titlebar-area-width,calc(100% - 150px)); }
       :host([data-integrated]) { width:var(--desktop-sidebar-width); box-sizing:border-box; border-right:1px solid var(--desktop-caption-border); }
       :host([data-platform="darwin"]) { width:100%; background:transparent; border:0; }
       :host([data-platform="darwin"][data-toolbar]) { width:max(100px,var(--desktop-sidebar-width,0px)); }
@@ -107,9 +107,9 @@ export function installWindowChrome(
         --desktop-caption-bg:#fbfaff; --desktop-caption-fg:#262626; --desktop-bg:#fff; --desktop-caption-border:#e2dff3;
         --desktop-top-inset:var(--desktop-caption-height); }
       html[data-desktop-dark] { --desktop-caption-bg:#0a0a0a; --desktop-caption-fg:#e5e5e5; --desktop-bg:#0a0a0a; --desktop-caption-border:#262626; }
-      html[data-desktop-platform="win32"],html[data-desktop-platform="linux"] { --desktop-caption-height:env(titlebar-area-height,${WINDOWS_CAPTION_HEIGHT}px); --desktop-caption-bg:#f4f4f5; }
+      html[data-desktop-platform="win32"] { --desktop-caption-height:env(titlebar-area-height,${WINDOWS_CAPTION_HEIGHT}px); --desktop-caption-bg:#f4f4f5; }
       html[data-desktop-platform="win32"] { --desktop-caption-bg:transparent; }
-      html[data-desktop-platform="win32"][data-desktop-dark],html[data-desktop-platform="linux"][data-desktop-dark] { --desktop-caption-bg:#171717; }
+      html[data-desktop-platform="win32"][data-desktop-dark] { --desktop-caption-bg:#171717; }
       html[data-desktop-fullscreen] { --desktop-caption-height:0px; }
       html[data-desktop-integrated] { --desktop-top-inset:0px; }
       html[data-desktop-platform] body { background:var(--desktop-bg); }

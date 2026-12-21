@@ -22,7 +22,7 @@ export const WINDOWS_MENUS = [
 /** Native buttons and HTML caption share fills. The default Windows light
  * caption is transparent so the original viewport gradient continues behind it. */
 export function windowPalette(dark: boolean, platform: NodeJS.Platform = process.platform, lightAppearance?: unknown) {
-  const palette = { background: dark ? '#0a0a0a' : '#ffffff', caption: platform === 'win32' || platform === 'linux' ? (dark ? '#171717' : platform === 'win32' ? '#00000000' : '#f4f4f5') : (dark ? '#0a0a0a' : '#fbfaff'), symbol: dark ? '#e5e5e5' : '#262626' };
+  const palette = { background: dark ? '#0a0a0a' : '#ffffff', caption: platform === 'win32' ? (dark ? '#171717' : '#00000000') : (dark ? '#0a0a0a' : '#fbfaff'), symbol: dark ? '#e5e5e5' : '#262626' };
   const appearance = normalizeLightAppearance(lightAppearance);
   if (dark || isCustomizedLightAppearance(appearance)) {
     const colors = deriveAppearanceColors(appearance, dark);
@@ -35,7 +35,7 @@ export function windowChromeOptions(platform: NodeJS.Platform, dark: boolean, li
   return {
     backgroundColor: palette.background,
     ...(platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 18 } } : {}),
-    ...(platform === 'win32' || platform === 'linux' ? { titleBarStyle: 'hidden', titleBarOverlay: {
+    ...(platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: {
       height: WINDOWS_CAPTION_HEIGHT, color: palette.caption, symbolColor: palette.symbol,
     } } : {}),
   };

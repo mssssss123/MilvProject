@@ -28,8 +28,8 @@ function verifyPythonRuntime(root, platform = process.platform, arch = process.a
   };
   const env = { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1' };
   const result = JSON.parse(execFileSync(child(manifest.python), ['-I', '-B', '-c',
-    `import sys,json,platform,importlib,ssl,sqlite3,venv,ensurepip,pip; from importlib.metadata import version; modules=json.loads(${JSON.stringify(JSON.stringify(manifest.modules))}); [importlib.import_module(m) for m in modules]; packages=json.loads(${JSON.stringify(JSON.stringify(Object.keys(manifest.packages)))}); print(json.dumps({"version":platform.python_version(),"platform":sys.platform,"arch":platform.machine(),"packages":{p:version(p) for p in packages}}))`],
-  { env, encoding: 'utf8', windowsHide: true, timeout: 60000 }));
+    `import sys,json,platform,sysconfig,importlib,ssl,sqlite3,venv,ensurepip,pip; from importlib.metadata import version; modules=json.loads(${JSON.stringify(JSON.stringify(manifest.modules))}); [importlib.import_module(m) for m in modules]; packages=json.loads(${JSON.stringify(JSON.stringify(Object.keys(manifest.packages)))}); print(json.dumps({"version":platform.python_version(),"platform":sys.platform,"arch":sysconfig.get_platform().removeprefix("win-") if sys.platform=="win32" else platform.machine(),"packages":{p:version(p) for p in packages}}))`],
+  { env, encoding: 'utf8', windowsHide: true, timeout: 300000 }));
   if (result.version !== manifest.version || result.platform !== platform
       || !(arch === 'arm64' ? /^(arm64|aarch64)$/i : /^(amd64|x86_64)$/i).test(result.arch)
       || Object.entries(manifest.packages).some(([name, version]) => result.packages[name] !== version)) {

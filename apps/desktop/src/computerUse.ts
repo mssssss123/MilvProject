@@ -50,8 +50,6 @@ export class ComputerUseController {
       this.state.permissionOwner = options.bundleId === 'com.github.Electron' ? 'Electron' : 'MeAgent';
       this.state.permissionAppPath = options.permissionAppPath;
     }
-    if (process.platform === 'linux') this.state.desktopSession = process.env.XDG_SESSION_TYPE === 'wayland' || process.env.WAYLAND_DISPLAY
-      ? 'wayland' : process.env.DISPLAY ? 'x11' : 'unknown';
     this.publishConnection(false);
   }
 
@@ -119,9 +117,6 @@ export class ComputerUseController {
       await this.stopChild(); this.state.phase = 'needs-permissions'; delete this.state.error; return;
     }
     if (!this.state.available) { this.state.phase = 'error'; this.state.error = 'Bundled Driver is missing. Reinstall MeAgent.'; return; }
-    if (process.platform === 'linux' && this.state.desktopSession === 'unknown') {
-      this.state.phase = 'error'; this.state.error = 'No interactive desktop session was found.'; return;
-    }
     try {
       if (!this.child) await this.startChild();
       if (process.platform === 'darwin') {
@@ -143,7 +138,7 @@ export class ComputerUseController {
       }
       // Wayland support depends on the compositor and portal grants; do not
       // turn daemon availability into a claim of full desktop-control support.
-      this.state.phase = this.state.desktopSession === 'wayland' ? 'partial' : 'ready';
+      this.state.phase = 'ready';
       delete this.state.error;
       this.publishConnection(true);
     } catch (error) {
@@ -166,7 +161,6 @@ export class ComputerUseController {
     }
     Object.assign(env, { CUA_DRIVER_EMBEDDED: '1', CUA_DRIVER_HOST_BUNDLE_ID: this.options.bundleId,
       CUA_DRIVER_PERMISSION_MODE: 'standard', CUA_DRIVER_RS_TELEMETRY_ENABLED: 'false', CUA_TELEMETRY_ENABLED: 'false' });
-    if (process.platform === 'linux' && this.state.desktopSession === 'wayland') env.CUA_DRIVER_RS_ENABLE_WAYLAND = '1';
     return env;
   }
 

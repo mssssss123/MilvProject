@@ -14,8 +14,7 @@ import { waitForPortOrProcessExit } from './runtimeReadiness';
 import { createRuntimeLogWriter, normalizeLogRetentionDays, redactDiagnostic, registerDiagnosticSecrets, setRuntimeLogRetention, type RuntimeLogWriter } from '@meagent/config';
 import { startupProgress } from './startupPresentation';
 import { exportRuntimeLogs } from './runtimeLogExport';
-import { createDesktopUninstaller } from './desktopUninstall';
-import { badgeBitmap, createDesktopNotifications, nativeNotificationOptions } from './notifications';
+import { createDesktopNotifications, nativeNotificationOptions } from './notifications';
 import { normalizeAppearance, renderLoadingHtml, startupText, type DesktopAppearance } from "./appearance";
 import { saveAppearancePatch, appearanceImagePath, writeAppearanceImage } from './appearanceStorage';
 import { createFilePicker, dialogDirectory } from './filePicker';
@@ -23,11 +22,11 @@ import { createSshIdentityPicker } from './sshIdentityPicker';
 import { openDesktopDirectory } from './openDirectory';
 import { ComputerUseController } from './computerUse';
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell, Tray, nativeImage, powerMonitor, nativeTheme, clipboard, screen, Notification } from "electron";
-import { DebUpdater, MacUpdater, NsisUpdater, RpmUpdater } from "electron-updater";
+import { MacUpdater, NsisUpdater } from "electron-updater";
 import { installUpdateDownloadControl } from "./updateDownload";
 import { createUpdateController } from "./updates";
 import { createUpdateNetwork } from "./updateNetwork";
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -86,7 +85,6 @@ const APP_ID = "cn.meagent.desktop";
 const APP_ICONS: Partial<Record<NodeJS.Platform, string>> = {
   darwin: "icon-mac.png",
   win32: "icon.ico",
-  linux: "linux/512x512.png",
 };
 const EXTERNAL_NAVIGATION_PROTOCOLS = new Set(["http:", "https:", "mailto:", "tel:"]);
 const PLAYWRIGHT_BROWSER_DIR = "playwright-browsers";
@@ -696,8 +694,8 @@ async function createOrShowWindow(): Promise<void> {
     minHeight: 640,
     title: "MeAgent",
     ...(icon ? { icon } : {}),
-    // Windows and Linux show their application menus in the title-bar overlay.
-    autoHideMenuBar: process.platform === "win32" || process.platform === "linux",
+    // Windows shows its application menu in the title-bar overlay.
+    autoHideMenuBar: process.platform === "win32",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -1027,11 +1025,7 @@ function getUpdateController() {
   // discovery module as Web, from the packaged runtime outside app.asar.
   const releases = require(path.join(resolveRuntimeRoot(), "ui/server/services/releaseService.js"));
   const repository = releases.normalizeRepository(process.env.MEAGENT_UPDATE_REPOSITORY || readBuildMetadata().repository || DEFAULT_UPDATE_REPOSITORY);
-  const linuxPackageType = process.platform === "linux" && app.isPackaged
-    ? fs.readFileSync(path.join(process.resourcesPath, "package-type"), "utf8").trim() : "deb";
-  const updater = process.platform === "darwin" ? new MacUpdater()
-    : process.platform === "win32" ? new NsisUpdater()
-      : linuxPackageType === "rpm" ? new RpmUpdater() : new DebUpdater();
+  const updater = process.platform === "darwin" ? new MacUpdater() : new NsisUpdater();
   // The updater launches NSIS without a directory-page choice. Pass the
   // executable's actual installed directory so custom paths survive upgrades.
   if (updater instanceof NsisUpdater && app.isPackaged) updater.installDirectory = path.dirname(app.getPath("exe"));
@@ -1056,7 +1050,7 @@ function getUpdateController() {
   });
   updateController = createUpdateController({
     updater, downloadControl, repository, platform: process.platform, arch: process.arch,
-    version: app.getVersion(), packaged: app.isPackaged, linuxPackageType,
+    version: app.getVersion(), packaged: app.isPackaged,
     prepareNetwork: network.prepare,
     latestRelease: releaseService.latestRelease,
     downloadBases: releaseService.downloadBases,
@@ -1126,14 +1120,6 @@ ipcMain.handle('meagent:notification-settings', async event => {
     return true;
   }
   if (process.platform === 'win32') { await shell.openExternal('ms-settings:notifications'); return true; }
-  if (process.platform === 'linux') {
-    const kde = /kde/i.test(process.env.XDG_CURRENT_DESKTOP || '');
-    return new Promise<boolean>(resolve => {
-      const child = spawn(kde ? 'systemsettings' : 'gnome-control-center', [kde ? 'kcm_notifications' : 'notifications'], { stdio: 'ignore', detached: true });
-      child.on('error', () => resolve(false));
-      child.on('spawn', () => { child.unref(); resolve(true); });
-    });
-  }
   return false;
 });
 for (const [channel, action] of Object.entries({
@@ -1209,9 +1195,8 @@ function desktopMenuTemplate() {
 
 function updateApplicationMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(desktopMenuTemplate()));
-  if ((process.platform === "win32" || process.platform === "linux") && mainWindow && !mainWindow.isDestroyed()) {
+  if (process.platform === "win32" && mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.setMenuBarVisibility(false);
-    if (process.platform === "linux") mainWindow.webContents.send("meagent:application-menu-updated");
   }
 }
 
@@ -1222,7 +1207,7 @@ function publishWindowState(): void {
   const palette = windowPalette(dark, process.platform, readAppearance().lightAppearance);
   mainWindow.setBackgroundColor(palette.background);
   // Updating the native overlay while fullscreen can restore the window frame.
-  if ((process.platform === "win32" || process.platform === "linux") && !fullscreen) mainWindow.setTitleBarOverlay({
+  if (process.platform === "win32" && !fullscreen) mainWindow.setTitleBarOverlay({
     color: palette.caption, symbolColor: palette.symbol, height: WINDOWS_CAPTION_HEIGHT,
   });
   mainWindow.webContents.send("meagent:window-state", { dark, fullscreen, palette });
@@ -1255,7 +1240,7 @@ ipcMain.handle("meagent:menu-state", (event, state: unknown) => {
 const captionMenus = new WeakMap<BrowserWindow, WindowsCaptionMenu>();
 ipcMain.handle("meagent:show-menu", (event, request?: CaptionMenuRequest) => {
   requireCaptionSender(event);
-  if (process.platform !== "win32" && process.platform !== "linux") return;
+  if (process.platform !== "win32") return;
   const owner = mainWindow!;
   let menus = captionMenus.get(owner);
   if (!menus) {
@@ -1301,27 +1286,6 @@ ipcMain.handle('meagent:delete-appearance-image', (event, id: unknown) => {
 });
 
 ipcMain.handle("meagent:get-runtime-info", () => runtime?.getInfo());
-const uninstallDataHelper = require(app.isPackaged ? path.join(process.resourcesPath, 'uninstall-data.cjs') : path.join(__dirname, '../resources/uninstall-data.cjs'));
-const uninstallOnly = process.platform === 'linux' && process.argv.includes('--uninstall');
-const desktopUninstaller = createDesktopUninstaller({
-  platform: process.platform, packaged: app.isPackaged, chinese: () => readAppearance().language === 'zh-CN', exists: fs.existsSync,
-  run: (file, args) => new Promise(resolve => execFile(file, args, { windowsHide: true }, (error, stdout) => resolve({ code: error ? 1 : 0, stdout }))),
-  confirm: options => mainWindow ? dialog.showMessageBox(mainWindow, options) : dialog.showMessageBox(options),
-  stop: async () => { isQuitting = true; await stopRuntime(); },
-  restore: async () => {
-    isQuitting = false;
-    // A partial stop can leave stale runtime info. Finish cleanup before
-    // restarting, except in the standalone uninstaller which exits immediately.
-    if (!uninstallOnly) await retryRuntime();
-  },
-  cleanup: () => {
-    return uninstallDataHelper.cleanupPersonalData({ profile: os.homedir(), appData: app.getPath('appData'), localAppData: process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), pilotHome: process.env.MEAGENT_HOME });
-  },
-  notify: async message => { await dialog.showMessageBox({ type: 'info', title: 'MeAgent', message }); },
-  quit: () => { isQuitting = true; app.exit(0); },
-});
-ipcMain.handle('meagent:uninstall-status', event => { requireUpdateSender(event); return { supported: desktopUninstaller.supported() }; });
-ipcMain.handle('meagent:uninstall', event => { requireUpdateSender(event); return desktopUninstaller.start(); });
 ipcMain.on('meagent:get-runtime-status', (event) => { event.returnValue = lastRuntimeStatus; });
 ipcMain.handle('meagent:save-runtime-logs', async event => {
   if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid log export sender');
@@ -1409,8 +1373,8 @@ const ownsInstance = process.platform === "darwin" || app.requestSingleInstanceL
 if (!ownsInstance) {
   app.quit();
 } else {
-  app.on("second-instance", (_event, argv) => {
-    void restoreMainWindow().then(() => argv.includes('--uninstall') ? desktopUninstaller.start() : undefined).catch(error => console.error("Could not restore MeAgent", error));
+  app.on("second-instance", () => {
+    void restoreMainWindow().catch(error => console.error("Could not restore MeAgent", error));
   });
   app.whenReady()
     .then(async () => {
@@ -1429,7 +1393,7 @@ if (!ownsInstance) {
       if (process.platform === "win32" && app.isPackaged) {
         await registerWindowsNotifications(APP_ID).catch(error => console.warn("Windows notification registration failed", error));
       }
-      if (process.platform === "win32" || process.platform === "darwin" || process.platform === "linux") {
+      if (process.platform === "win32" || process.platform === "darwin") {
         desktopTray = createDesktopTray({
           platform: process.platform,
           createTray: () => {
@@ -1438,25 +1402,11 @@ if (!ownsInstance) {
               image.setTemplateImage(true);
               return new Tray(image);
             }
-            if (process.platform === "linux") return new Tray(loadTrayImage("tray-linux.png"));
             const iconPath = resolveAppIcon();
             if (!iconPath) throw new Error("MeAgent tray icon is missing");
             return new Tray(iconPath);
           },
           buildMenu: items => Menu.buildFromTemplate(items),
-          ...(process.platform === 'linux' ? { notificationImage: (count: number) => {
-            if (!count) return loadTrayImage("tray-linux.png");
-            const bitmap = loadTrayImage("tray-linux-badge-base.png").toBitmap();
-            const badge = nativeImage.createFromBitmap(badgeBitmap(count), { width: 32, height: 32 }).resize({ width: 20, height: 20 }).toBitmap();
-            for (let y = 0; y < 20; y++) for (let x = 0; x < 20; x++) {
-              const source = (y * 20 + x) * 4;
-              const target = (y * 32 + x + 12) * 4;
-              const alpha = badge[source + 3] / 255;
-              for (let channel = 0; channel < 3; channel++) bitmap[target + channel] = Math.round(badge[source + channel] * alpha + bitmap[target + channel] * (1 - alpha));
-              bitmap[target + 3] = Math.max(bitmap[target + 3], badge[source + 3]);
-            }
-            return nativeImage.createFromBitmap(bitmap, { width: 32, height: 32 });
-          } } : {}),
           isChinese: () => readAppearance().language === "zh-CN",
           open: lifecycle.open,
           requestQuit: lifecycle.requestQuit,
@@ -1472,13 +1422,7 @@ if (!ownsInstance) {
       }
       await createOrShowWindow();
     })
-    .then(async () => {
-      if (uninstallOnly) {
-        try { await desktopUninstaller.start(); }
-        catch (error) { dialog.showErrorBox('MeAgent', String(error)); }
-        if (!isQuitting) app.exit(0);
-      } else await startRuntimeAndLoad();
-    })
+    .then(() => startRuntimeAndLoad())
     .catch(async (error) => {
       const detail = error instanceof Error ? error.stack ?? error.message : String(error);
       await runtime?.stop().catch(() => undefined);

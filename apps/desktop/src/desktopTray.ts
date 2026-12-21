@@ -1,4 +1,4 @@
-import type { Menu, MenuItemConstructorOptions, Tray, NativeImage } from 'electron';
+import type { Menu, MenuItemConstructorOptions, Tray } from 'electron';
 
 type Options = {
   platform: NodeJS.Platform;
@@ -8,7 +8,6 @@ type Options = {
   open: () => Promise<void>;
   requestQuit: () => Promise<void>;
   reportError: (error: unknown) => void;
-  notificationImage?: (count: number) => NativeImage;
 };
 
 /** Keep the native tray/status item referenced until the application really exits. */
@@ -26,7 +25,6 @@ export function createDesktopTray(options: Options) {
     const quittingLabel = zh ? '正在退出…' : 'Quitting…';
     tray!.setToolTip(quitting ? `MeAgent — ${quittingLabel}` : notificationCount
       ? `MeAgent — ${notificationCount} ${zh ? '个后台任务提醒' : 'background task reminders'}` : 'MeAgent');
-    if (options.notificationImage) tray!.setImage(options.notificationImage(notificationCount));
     tray!.setContextMenu(options.buildMenu([
       { label: zh ? '打开主界面' : 'Open main window', enabled: !quitting, click: () => invoke(options.open) },
       { type: 'separator' },
@@ -40,10 +38,8 @@ export function createDesktopTray(options: Options) {
   try {
     tray = options.createTray();
     // macOS opens its native status menu on click. Do not also activate a window.
-    if (options.platform === 'win32' || options.platform === 'linux') {
-      tray.on('click', () => invoke(options.open));
-    }
     if (options.platform === 'win32') {
+      tray.on('click', () => invoke(options.open));
       tray.on('double-click', () => invoke(options.open));
     }
     refreshMenu();

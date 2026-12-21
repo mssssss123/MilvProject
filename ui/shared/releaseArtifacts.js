@@ -10,14 +10,16 @@ export function describeReleaseAsset(name) {
   return { platform, arch, format, roles };
 }
 
+function supported({ platform, arch }) {
+  return platform === 'darwin' ? arch === 'arm64' : platform === 'win32' && ['x64', 'arm64'].includes(arch);
+}
+
 /** Derive the old protocol from the canonical payload records, never builder feeds. */
 export function compatibilityFeeds(manifest) {
   const feeds = [];
-  for (const asset of manifest.assets.filter(a => a.roles?.includes('update'))) {
-    const { platform, arch, format } = asset;
-    if (!['x64', 'arm64'].includes(arch)) throw new Error('Unsupported update architecture');
-    const name = platform === 'linux' ? `latest${format === 'rpm' ? '-rpm' : ''}-linux${arch === 'arm64' ? '-arm64' : ''}.yml`
-      : `latest-${arch}${platform === 'darwin' ? '-mac' : ''}.yml`;
+  for (const asset of manifest.assets.filter(a => supported(a) && a.roles?.includes('update'))) {
+    const { platform, arch } = asset;
+    const name = `latest-${arch}${platform === 'darwin' ? '-mac' : ''}.yml`;
     if (feeds.some(f => f.name === name)) throw new Error(`Ambiguous update payload: ${name}`);
     const text = `version: ${manifest.version}\nfiles:\n  - url: ${asset.name}\n    sha512: ${asset.sha512}\n    size: ${asset.size}\n`
       + `path: ${asset.name}\nsha512: ${asset.sha512}\nreleaseDate: '${manifest.buildTime}'\n`;
@@ -27,5 +29,5 @@ export function compatibilityFeeds(manifest) {
 }
 
 export function installerDownloads(assets) {
-  return assets.filter(a => (a.roles ?? describeReleaseAsset(a.name).roles).includes('install'));
+  return assets.filter(a => supported(a) && (a.roles ?? describeReleaseAsset(a.name).roles).includes('install'));
 }

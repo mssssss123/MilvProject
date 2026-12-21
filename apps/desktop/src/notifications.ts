@@ -8,10 +8,8 @@ export function nativeNotificationOptions(platform: string, payload: SystemNotif
     ...(reminder ? { id: reminderNativeId(payload.data) } : {}),
     ...(reminder && platform === 'win32' ? { toastXml: reminderToastXml(payload) } : {}),
     ...(reminder && platform === 'darwin' ? { closeButtonText: /[\u4e00-\u9fff]/.test(payload.body) ? '关闭' : 'Dismiss' } : {}),
-    ...(reminder && (platform === 'win32' || platform === 'linux') ? { timeoutType: 'never' as const } : {}),
+    ...(reminder && platform === 'win32' ? { timeoutType: 'never' as const } : {}),
     title: payload.title, body: payload.body, silent: payload.silent,
-    // Use the OS application identity icon; custom icons can become a second image.
-    ...(platform === 'linux' ? { urgency: 'normal' as const } : {}),
   };
 }
 function reminderToastXml(payload: SystemNotification): string {
@@ -133,7 +131,7 @@ export function createDesktopNotifications(options: {
     });
     notification.on('close', details => {
       if (scheduled.get(key) === entry) scheduled.delete(key);
-      // Windows reports timeouts/programmatic hides too; Linux close reasons are not exposed.
+      // Windows reports timeouts/programmatic hides too.
       const explicit = details?.reason === 'userCanceled' || (options.platform === 'darwin' && !details?.reason);
       if (explicit && !entry.programmatic && !entry.clicked && data.scope === scope) {
         receipts.set(key, data); dismissed.add(key); persistReceipts();

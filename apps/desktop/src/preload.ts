@@ -27,8 +27,6 @@ contextBridge.exposeInMainWorld("meagentDesktop", {
     ipcRenderer.on('meagent:notification-dismissed', listener);
     return () => ipcRenderer.off('meagent:notification-dismissed', listener);
   },
-  getUninstallStatus: () => ipcRenderer.invoke('meagent:uninstall-status') as Promise<{ supported: boolean }>,
-  uninstall: () => ipcRenderer.invoke('meagent:uninstall') as Promise<{ canceled: boolean }>,
   getNotificationStatus: () => ipcRenderer.invoke('meagent:notification-status'),
   setNotificationPreferences: (value: NotificationPreferences) => ipcRenderer.invoke('meagent:notification-preferences', value),
   showNotification: (value: SystemNotification) => ipcRenderer.invoke('meagent:notification-show', value),

@@ -1,3 +1,4 @@
+import copier from './copy-files.cjs';
 import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import verifier from './verify-python-runtime.cjs';
@@ -26,7 +27,7 @@ function run(command, args, env, capture = false) {
 function removeOwned(root, target) {
   const inside = relative(resolve(root), resolve(target));
   if (!inside || inside.startsWith('..') || resolve(target) === resolve(root)) throw new Error('Refusing to remove outside the Python staging directory');
-  rmSync(target, { recursive: true, force: true });
+  rmSync(target, { recursive: true, force: true, maxRetries: 5 });
 }
 export function pythonBuildIdentity(target, lock) {
   return createHash('sha256').update(JSON.stringify({ layout: 1, python: pythonPin.pythonVersion, uv: pythonPin.uvVersion, target, packages })).update(lock).digest('hex');
@@ -78,7 +79,8 @@ export async function preparePython({ platform = process.platform, arch = proces
     const buildEnv = { ...env, PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1', UV_NO_CONFIG: '1', UV_PYTHON_DOWNLOADS: 'never' };
     for (const key of Object.keys(buildEnv)) if (['PYTHONHOME', 'PYTHONPATH', 'VIRTUAL_ENV', 'UV_PYTHON', 'UV_SYSTEM_PYTHON'].includes(key.toUpperCase())) delete buildEnv[key];
     const python = join(stage, pythonRelative), uv = join(stage, uvRelative);
-    const identity = JSON.parse(run(python, ['-I', '-B', '-c', 'import sys,platform,json; print(json.dumps({"version":platform.python_version(),"arch":platform.machine(),"platform":sys.platform}))'], buildEnv, true));
+    // Windows on ARM reports the host CPU in platform.machine(), even for x64 Python.
+    const identity = JSON.parse(run(python, ['-I', '-B', '-c', 'import sys,platform,sysconfig,json; print(json.dumps({"version":platform.python_version(),"arch":sysconfig.get_platform().removeprefix("win-") if sys.platform=="win32" else platform.machine(),"platform":sys.platform}))'], buildEnv, true));
     if (identity.version !== pythonPin.pythonVersion || identity.platform !== platform
       || !(arch === 'arm64' ? /^(arm64|aarch64)$/i : /^(amd64|x86_64)$/i).test(identity.arch)) throw new Error('Bundled Python version or architecture mismatch');
     run(uv, ['--version'], buildEnv);
@@ -99,7 +101,19 @@ export async function preparePython({ platform = process.platform, arch = proces
         packages: versions, modules: Object.values(packages) }, null, 2) + '\n');
     }
     // All replacements are confined to the explicitly resolved build output.
-    removeOwned(parent, destination); renameSync(stage, destination);
+    removeOwned(parent, destination);
+    try {
+      renameSync(stage, destination);
+    } catch (error) {
+      // Windows x64 emulation may keep the directory locked after running Python.
+      if (platform !== 'win32' || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) throw error;
+      copier.copyFilesSync(stage, destination, {
+        recursive: true,
+        filter: file => file !== join(stage, 'manifest.json'),
+      });
+      // A partial copy must never be recognized as an installed runtime.
+      if (!bootstrapOnly) copyFileSync(join(stage, 'manifest.json'), metadata);
+    }
     console.log(`[desktop] prepared Python ${pythonPin.pythonVersion} (${platform}/${arch})${bootstrapOnly ? ' bootstrap' : ''}`);
     return destination;
   } finally { removeOwned(parent, temp); }
