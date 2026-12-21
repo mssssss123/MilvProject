@@ -1,0 +1,233 @@
+name: Daily Release
+
+on:
+  schedule:
+    # 02:00 Asia/Shanghai
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build even if production files have not changed
+        type: boolean
+        default: false
+      revision:
+        description: Optional zero-based revision for the day (automatic by default)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-release
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.detect.outputs.should_build }}
+      date: ${{ steps.detect.outputs.release_date }}
+      revision: ${{ steps.detect.outputs.revision }}
+      time: ${{ steps.detect.outputs.build_time }}
+    steps:
+      - name: Require main
+        run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.23.1
+      - name: Check for changes since the last release
+        id: detect
+        env:
+          FORCE_RELEASE: ${{ inputs.force }}
+          REQUESTED_REVISION: ${{ inputs.revision }}
+        run: node apps/desktop/scripts/detect-release.mjs
+      - if: steps.detect.outputs.should_build != 'true'
+        run: echo 'No production changes since the last release.' >> "$GITHUB_STEP_SUMMARY"
+
+  worker:
+    needs: detect
+    if: needs.detect.outputs.build == 'true'
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: node scripts/build-remote-worker.mjs ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: worker-${{ matrix.arch }}
+          path: resources/remote-worker
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 2
+
+  renderer:
+    needs: detect
+    if: needs.detect.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.32.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.23.1
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter meagent --filter meagent-ui
+      - id: metadata
+        env: &version
+          MEAGENT_RELEASE_DATE: ${{ needs.detect.outputs.date }}
+          MEAGENT_RELEASE_REVISION: ${{ needs.detect.outputs.revision }}
+          MEAGENT_RELEASE_BUILD_TIME: ${{ needs.detect.outputs.time }}
+        run: node apps/desktop/scripts/set-ci-version.mjs
+      - run: pnpm --filter meagent-ui run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+          VITE_MEAGENT_DESKTOP_BUILD: ${{ steps.metadata.outputs.version }}
+      - run: node scripts/check-ui-build-graph.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: renderer
+          path: ui/dist
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 2
+
+  package:
+    needs: [detect, renderer, worker]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: mac
+            arch: arm64
+            runner: macos-latest
+          - os: win
+            arch: x64
+            runner: windows-latest
+          - os: win
+            arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      MEAGENT_WINDOWS_SIGNING: 'off'
+      MEAGENT_DESKTOP_REQUIRE_SIGNING: '0'
+      MEAGENT_DESKTOP_NODE_ARCH: ${{ matrix.arch }}
+      MEAGENT_DESKTOP_PREBUILT_UI: 'true'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.32.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.23.1
+          architecture: ${{ matrix.arch }}
+          cache: pnpm
+      - uses: actions/download-artifact@v8
+        with:
+          name: renderer
+          path: ui/dist
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: worker-*
+          path: workers
+      - name: Assemble and verify both SSH workers
+        shell: bash
+        run: |
+          for arch in x64 arm64; do
+            node scripts/build-remote-worker.mjs --import "workers/worker-$arch/meagent-worker-linux-$arch" "$arch"
+          done
+          cp -R workers/worker-x64/{rust-licenses,THIRD-PARTY-NOTICES.txt,RUST-LIBRARY-COPYRIGHT.html} resources/remote-worker/
+          node scripts/build-remote-worker.mjs --verify
+      - run: pnpm install --frozen-lockfile
+      - env: *version
+        run: node apps/desktop/scripts/set-ci-version.mjs
+      - name: Package MeAgent
+        run: pnpm --filter meagent-desktop run dist:${{ matrix.os }}:${{ matrix.arch }}
+      - name: Check the macOS application and disk image
+        if: matrix.os == 'mac'
+        working-directory: apps/desktop/dist-electron
+        run: |
+          app=mac-arm64/MeAgent.app
+          test "$(lipo -archs "$app/Contents/MacOS/MeAgent")" = arm64
+          codesign --verify --deep --strict "$app"
+          hdiutil verify "MeAgent-$MEAGENT_RELEASE_VERSION-mac-arm64.dmg"
+          unzip -tq "MeAgent-$MEAGENT_RELEASE_VERSION-mac-arm64.zip"
+      - name: Check Windows architecture and bundled terminal
+        if: matrix.os == 'win'
+        shell: pwsh
+        working-directory: apps/desktop
+        run: |
+          $dir = if ($env:MEAGENT_DESKTOP_NODE_ARCH -eq 'arm64') { 'win-arm64-unpacked' } else { 'win-unpacked' }
+          $app = "dist-electron/$dir"
+          node -e "require('node:assert/strict').equal(require('./scripts/windows-architecture.cjs').executableArchitecture(process.argv[1]), process.arch)" "$app/MeAgent.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$app/resources/node/node.exe" scripts/verify-runtime-pty.cjs "$app/resources/runtime"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-${{ matrix.os }}-${{ matrix.arch }}
+          path: apps/desktop/dist-electron/MeAgent-*-${{ matrix.os }}-${{ matrix.arch }}*
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
+  release:
+    needs: [detect, package]
+    if: github.ref == 'refs/heads/main' && needs.package.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.23.1
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: desktop-*
+          path: release-assets
+          merge-multiple: true
+      - env: *version
+        run: node apps/desktop/scripts/set-ci-version.mjs
+      - name: Prepare and verify installers, checksums and update feeds
+        env:
+          MEAGENT_DIFFERENTIAL_UPDATES: ${{ vars.MEAGENT_DIFFERENTIAL_UPDATES }}
+        run: |
+          node apps/desktop/scripts/create-release-manifest.mjs release-assets
+          node apps/desktop/scripts/verify-release-assets.mjs release-assets
+          node apps/desktop/scripts/create-release-notes.mjs release-assets > release-notes.md
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "$MEAGENT_RELEASE_TAG" release-assets/* \
+            --target "$GITHUB_SHA" --title "$MEAGENT_RELEASE_TAG" \
+            --latest --notes-file release-notes.md --generate-notes
